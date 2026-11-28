@@ -14,27 +14,81 @@ function mergeDictsIgnoreFalsey<T extends object>(dicts: T[]): T {
   return Object.assign({}, ...filteredDicts);
 }
 
+type PublishDiagnosticsNotification = {
+  jsonrpc: "2.0";
+  id?: null | undefined;
+  method: "textDocument/publishDiagnostics";
+  params: LSP.PublishDiagnosticsParams;
+};
+
 export class FederatedLanguageServerClient implements ILanguageServerClient {
   private readonly clients: ILanguageServerClient[] = [];
   public readonly documentUri: string;
 
+  /**
+   * Latest diagnostics published by each client, keyed by document URI.
+   *
+   * Every publishDiagnostics notification replaces the full set of
+   * diagnostics for a document, and each client numbers its notifications
+   * independently. Forwarding them unmerged lets one server erase (or, via
+   * version ordering, suppress) another server's diagnostics, so we keep each
+   * client's latest list and always forward the union.
+   */
+  private readonly diagnosticsByClient: Map<string, LSP.Diagnostic[]>[];
+  private mergedDiagnosticsVersion = 0;
+
   public constructor(clients: ILanguageServerClient[]) {
     this.clients = clients;
     this.documentUri = getLspDocumentUri();
+    this.diagnosticsByClient = clients.map(() => new Map());
+  }
+
+  private mergeDiagnostics(
+    clientIndex: number,
+    notification: PublishDiagnosticsNotification,
+  ): PublishDiagnosticsNotification {
+    const { uri, diagnostics } = notification.params;
+    const store = this.diagnosticsByClient[clientIndex];
+    if (diagnostics.length === 0) {
+      store.delete(uri);
+    } else {
+      store.set(uri, diagnostics);
+    }
+
+    const merged = this.diagnosticsByClient.flatMap(
+      (clientStore) => clientStore.get(uri) ?? [],
+    );
+
+    return {
+      ...notification,
+      params: {
+        ...notification.params,
+        // One strictly increasing version across all clients, so the
+        // editor never drops a merged update as stale.
+        version: ++this.mergedDiagnosticsVersion,
+        diagnostics: merged,
+      },
+    };
   }
 
   public onNotification(
-    listener: (n: {
-      jsonrpc: "2.0";
-      id?: null | undefined;
-      method: "textDocument/publishDiagnostics";
-      params: LSP.PublishDiagnosticsParams;
-    }) => void,
+    listener: (n: PublishDiagnosticsNotification) => void,
   ): () => boolean {
     const callbacks: (() => boolean)[] = [];
-    for (const client of this.clients) {
-      callbacks.push(client.onNotification(listener));
-    }
+    this.clients.forEach((client, clientIndex) => {
+      callbacks.push(
+        client.onNotification((notification) => {
+          if (
+            notification.method !== "textDocument/publishDiagnostics" ||
+            !Array.isArray(notification.params?.diagnostics)
+          ) {
+            listener(notification);
+            return;
+          }
+          listener(this.mergeDiagnostics(clientIndex, notification));
+        }),
+      );
+    });
     return () => {
       for (const cb of callbacks) {
         cb();
