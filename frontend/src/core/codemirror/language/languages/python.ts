@@ -315,9 +315,6 @@ export class PythonLanguageAdapter implements LanguageAdapter<{}> {
 
       const clients: ILanguageServerClient[] = [];
 
-      if (lspConfig?.pylsp?.enabled && hasCapability("pylsp")) {
-        clients.push(pylspClient(lspConfig));
-      }
       if (lspConfig?.ty?.enabled && hasCapability("ty")) {
         clients.push(tyLspClient(lspConfig));
       }
@@ -326,6 +323,9 @@ export class PythonLanguageAdapter implements LanguageAdapter<{}> {
       }
       if (lspConfig?.basedpyright?.enabled && hasCapability("basedpyright")) {
         clients.push(pyrightClient(lspConfig));
+      }
+      if (lspConfig?.pylsp?.enabled && hasCapability("pylsp")) {
+        clients.push(pylspClient(lspConfig));
       }
 
       const signatureActivateOnTyping =
