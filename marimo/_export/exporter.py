@@ -934,15 +934,10 @@ class AutoExporter:
 
 
 def get_html_contents() -> str:
-    if GLOBAL_SETTINGS.DEVELOPMENT_MODE:
-        from marimo._utils import requests
+    # this forks file names aren't on the CDN
+    # so we always use the page template from the internet for the relevant version of marimo
+    from marimo._utils import requests
 
-        # Fetch from a CDN
-        LOGGER.info(
-            "Fetching index.html from jsdelivr because in development mode"
-        )
-        url = f"https://cdn.jsdelivr.net/npm/@marimo-team/frontend@{__version__}/dist/index.html"
-        return requests.get(url).text()
-
-    index_html = Path(ROOT) / "index.html"
-    return index_html.read_text(encoding="utf-8")
+    # Fetch from a CDN
+    url = f"https://cdn.jsdelivr.net/npm/@marimo-team/frontend@{__version__}/dist/index.html"
+    return requests.get(url).text()
